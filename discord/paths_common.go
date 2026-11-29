@@ -48,6 +48,30 @@ func hasDiscordApp(dir string) bool {
 		utils.Exists(filepath.Join(dir, "betterdiscord.app.asar"))
 }
 
+// resourcesInAppDir returns the Discord resources dir inside an `app-{version}`
+// dir, or "" when there isn't one. Windows/Linux keep it at app-{version}/resources;
+// macOS installs created by Discord's launcher nest it at
+// app-{version}/{Name}.app/Contents/Resources.
+func resourcesInAppDir(appDir string) string {
+	if res := filepath.Join(appDir, "resources"); hasDiscordApp(res) {
+		return res
+	}
+
+	entries, err := os.ReadDir(appDir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".app") {
+			continue
+		}
+		if res := filepath.Join(appDir, entry.Name(), "Contents", "Resources"); hasDiscordApp(res) {
+			return res
+		}
+	}
+	return ""
+}
+
 // latestAppDir returns the highest-versioned `app-{version}` child of base whose
 // resources dir actually holds a Discord app, or "" when none qualify. Skipping
 // broken/incomplete version dirs (e.g. from an interrupted Discord update) lets
@@ -69,7 +93,7 @@ func latestAppDir(base string) string {
 		if !versionRegex.MatchString(version) {
 			continue
 		}
-		if !hasDiscordApp(filepath.Join(base, entry.Name(), "resources")) {
+		if resourcesInAppDir(filepath.Join(base, entry.Name())) == "" {
 			continue
 		}
 		if bestName == "" || utils.CompareVersions(version, bestVersion) > 0 {
@@ -109,10 +133,7 @@ func resolveResources(proposed string) string {
 	}
 
 	if strings.HasPrefix(filepath.Base(proposed), "app-") {
-		if res := filepath.Join(proposed, "resources"); hasDiscordApp(res) {
-			return res
-		}
-		return ""
+		return resourcesInAppDir(proposed)
 	}
 
 	// A dir with a direct `resources` child (flatpak files/{channel-}).
@@ -127,7 +148,7 @@ func resolveResources(proposed string) string {
 
 	// A base containing versioned app dirs (Windows Discord root, Linux channel dir).
 	if latest := latestAppDir(proposed); latest != "" {
-		if res := filepath.Join(proposed, latest, "resources"); hasDiscordApp(res) {
+		if res := resourcesInAppDir(filepath.Join(proposed, latest)); res != "" {
 			return res
 		}
 	}
