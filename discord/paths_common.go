@@ -69,7 +69,7 @@ func latestAppDir(base string) string {
 		if !versionRegex.MatchString(version) {
 			continue
 		}
-		if !hasDiscordApp(filepath.Join(base, entry.Name(), "resources")) {
+		if appDirResources(filepath.Join(base, entry.Name())) == "" {
 			continue
 		}
 		if bestName == "" || utils.CompareVersions(version, bestVersion) > 0 {
@@ -78,6 +78,30 @@ func latestAppDir(base string) string {
 	}
 
 	return bestName
+}
+
+// appDirResources returns the resources dir for a versioned `app-{version}`
+// directory. The classic layout keeps app.asar directly in `resources`; the
+// macOS updater nests the bundle instead (`Discord.app/Contents/Resources`).
+func appDirResources(versionDir string) string {
+	if res := filepath.Join(versionDir, "resources"); hasDiscordApp(res) {
+		return res
+	}
+
+	entries, err := os.ReadDir(versionDir)
+	if err != nil {
+		return ""
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasSuffix(entry.Name(), ".app") {
+			continue
+		}
+		if res := filepath.Join(versionDir, entry.Name(), "Contents", "Resources"); hasDiscordApp(res) {
+			return res
+		}
+	}
+
+	return ""
 }
 
 // isSnapPath reports whether a resolved resources path lives under a Snap mount
@@ -109,7 +133,7 @@ func resolveResources(proposed string) string {
 	}
 
 	if strings.HasPrefix(filepath.Base(proposed), "app-") {
-		if res := filepath.Join(proposed, "resources"); hasDiscordApp(res) {
+		if res := appDirResources(proposed); res != "" {
 			return res
 		}
 		return ""
@@ -125,9 +149,10 @@ func resolveResources(proposed string) string {
 		return res
 	}
 
-	// A base containing versioned app dirs (Windows Discord root, Linux channel dir).
+	// A base containing versioned app dirs (Windows Discord root, Linux channel
+	// dir, macOS Application Support channel dir).
 	if latest := latestAppDir(proposed); latest != "" {
-		if res := filepath.Join(proposed, latest, "resources"); hasDiscordApp(res) {
+		if res := appDirResources(filepath.Join(proposed, latest)); res != "" {
 			return res
 		}
 	}
