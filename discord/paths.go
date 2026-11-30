@@ -45,6 +45,11 @@ func GetChannel(proposed string) types.DiscordChannel {
 	// separators (backslashes and forward slashes, which the OS treats
 	// interchangeably) still segments cleanly.
 	segments := strings.Split(filepath.ToSlash(proposed), "/")
+
+	// The macOS updater nests a generic `Discord.app` bundle inside a channel
+	// updater directory (`discordcanary/app-x/Discord.app/...`). A bare bundle
+	// name only proves Stable, so a Stable match is a fallback: keep scanning
+	// and prefer a Canary/PTB segment closer to the root.
 	for i := len(segments) - 1; i >= 0; i-- {
 		// Normalize the segment so macOS bundle names ("Discord Canary.app") and
 		// flatpak channel dirs ("discord-canary") both match the channel names
@@ -55,7 +60,10 @@ func GetChannel(proposed string) types.DiscordChannel {
 		normalized = strings.ReplaceAll(normalized, "-", "")
 		for _, channel := range types.Channels {
 			if normalized == strings.ReplaceAll(strings.ToLower(channel.Name()), " ", "") {
-				return channel
+				if channel != types.Stable {
+					return channel
+				}
+				break
 			}
 		}
 	}

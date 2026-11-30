@@ -81,6 +81,21 @@ func TestGetChannel(t *testing.T) {
 			expected: types.Stable,
 		},
 		{
+			name:     "macOS nested canary bundle without channel metadata",
+			path:     filepath.Join("/Users", "me", "Library", "Application Support", "discordcanary", "app-1.0.9002", "Discord.app", "Contents", "Resources"),
+			expected: types.Canary,
+		},
+		{
+			name:     "macOS nested ptb bundle without channel metadata",
+			path:     filepath.Join("/Users", "me", "Library", "Application Support", "discordptb", "app-1.0.9002", "Discord PTB.app", "Contents", "Resources"),
+			expected: types.PTB,
+		},
+		{
+			name:     "macOS nested stable bundle stays stable",
+			path:     filepath.Join("/Users", "me", "Library", "Application Support", "discord", "app-1.0.9002", "Discord.app", "Contents", "Resources"),
+			expected: types.Stable,
+		},
+		{
 			name:     "flatpak dashed canary dir",
 			path:     filepath.Join("/var", "lib", "flatpak", "app", "com.discordapp.DiscordCanary", "current", "active", "files", "discord-canary", "resources"),
 			expected: types.Canary,

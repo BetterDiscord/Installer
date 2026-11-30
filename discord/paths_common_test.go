@@ -321,3 +321,48 @@ func TestNewResourcesInstall_FallsBackToPath(t *testing.T) {
 		t.Errorf("Version = %q, expected 0.0.90 from path", install.Version)
 	}
 }
+
+// The macOS updater nests the bundle inside the versioned app dir instead of
+// keeping a bare resources dir (issue #2327).
+func TestResolveResources_MacVersionedBundle(t *testing.T) {
+	versionDir := filepath.Join(t.TempDir(), "discord", "app-1.0.9002")
+	resources := filepath.Join(versionDir, "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	if got := resolveResources(versionDir); got != resources {
+		t.Errorf("resolveResources(%q) = %q, expected %q", versionDir, got, resources)
+	}
+}
+
+func TestValidateUnixStyleInstall_FromApplicationSupportBase(t *testing.T) {
+	// ~/Library/Application Support/discord/app-{version}/Discord.app/...
+	base := filepath.Join(t.TempDir(), "discord")
+	resources := filepath.Join(base, "app-1.0.9002", "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	result := validateUnixStyleInstall(base, false, false)
+	if result == nil {
+		t.Fatal("versioned macOS install must resolve from the channel dir")
+	}
+	if result.ResourcesPath != resources {
+		t.Errorf("ResourcesPath = %s, expected %s", result.ResourcesPath, resources)
+	}
+	if result.Channel != types.Stable {
+		t.Errorf("Channel = %v, expected Stable", result.Channel)
+	}
+}
+
+func TestValidateUnixStyleInstall_BareBundleStillResolves(t *testing.T) {
+	// The classic /Applications bundle keeps working.
+	bundle := filepath.Join(t.TempDir(), "Discord.app")
+	resources := filepath.Join(bundle, "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	result := validateUnixStyleInstall(bundle, false, false)
+	if result == nil {
+		t.Fatal("classic macOS bundle must still resolve")
+	}
+	if result.ResourcesPath != resources {
+		t.Errorf("ResourcesPath = %s, expected %s", result.ResourcesPath, resources)
+	}
+}
