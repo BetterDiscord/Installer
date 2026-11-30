@@ -48,18 +48,45 @@ func hasDiscordApp(dir string) bool {
 		utils.Exists(filepath.Join(dir, "betterdiscord.app.asar"))
 }
 
-// latestAppDir returns the highest-versioned `app-{version}` child of base whose
-// resources dir actually holds a Discord app, or "" when none qualify. Skipping
+// resourcesInAppDir returns the resources dir inside an `app-{version}` dir, or
+// "" when there isn't one. Windows and Linux keep it at `app-{version}/resources`.
+// On macOS the updater installs a whole app bundle instead, so the resources sit
+// at `app-{version}/{Name}.app/Contents/Resources`.
+//
+// The bundle names come from the channels rather than from a directory listing,
+// because Discord's data folder can deny enumeration while still allowing
+// traversal to a known subpath. Every channel's bundle name is tried in every
+// folder, because a channel's data folder does not always hold a bundle named
+// after that channel, and hasDiscordApp is what decides.
+func resourcesInAppDir(appDir string) string {
+	if res := filepath.Join(appDir, "resources"); hasDiscordApp(res) {
+		return res
+	}
+
+	for _, channel := range types.Channels {
+		if res := filepath.Join(appDir, channel.Name()+".app", "Contents", "Resources"); hasDiscordApp(res) {
+			return res
+		}
+	}
+
+	return ""
+}
+
+// latestAppResources returns the resources dir of the highest-versioned
+// `app-{version}` child of base, or "" when none qualify. Skipping
 // broken/incomplete version dirs (e.g. from an interrupted Discord update) lets
 // resolution fall back to a slightly older but valid install instead of failing.
 // Sorting is numeric so 1.0.10000 beats 1.0.9999.
-func latestAppDir(base string) string {
+//
+// It returns the resolved path rather than the dir name so the caller doesn't
+// have to resolve the winner a second time.
+func latestAppResources(base string) string {
 	entries, err := os.ReadDir(base)
 	if err != nil {
 		return ""
 	}
 
-	bestName := ""
+	bestResources := ""
 	bestVersion := ""
 	for _, entry := range entries {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "app-") {
@@ -69,15 +96,16 @@ func latestAppDir(base string) string {
 		if !versionRegex.MatchString(version) {
 			continue
 		}
-		if !hasDiscordApp(filepath.Join(base, entry.Name(), "resources")) {
+		resources := resourcesInAppDir(filepath.Join(base, entry.Name()))
+		if resources == "" {
 			continue
 		}
-		if bestName == "" || utils.CompareVersions(version, bestVersion) > 0 {
-			bestName, bestVersion = entry.Name(), version
+		if bestResources == "" || utils.CompareVersions(version, bestVersion) > 0 {
+			bestResources, bestVersion = resources, version
 		}
 	}
 
-	return bestName
+	return bestResources
 }
 
 // isSnapPath reports whether a resolved resources path lives under a Snap mount
@@ -91,13 +119,13 @@ func isSnapPath(path string) bool {
 		strings.HasPrefix(path, sep+"var"+sep+"lib"+sep+"snapd"+sep+"snap"+sep)
 }
 
-// resolveResources locates the Discord `resources` directory (holding Discord's
-// app archive — see hasDiscordApp) from a variety of proposed inputs, returning
-// "" when none is found:
-//   - a resources dir itself (or macOS Contents/Resources) — the archive is directly inside
-//   - an `app-{version}` dir — drills into its `resources`
+// resolveResources locates the Discord `resources` directory, which holds
+// Discord's app archive (see hasDiscordApp), from a variety of proposed inputs,
+// returning "" when none is found:
+//   - a resources dir itself (or macOS Contents/Resources), with the archive directly inside
+//   - an `app-{version}` dir, which holds either a `resources` child or a macOS app bundle
 //   - a dir that directly contains a `resources` child (flatpak files/{channel-})
-//   - a base holding `app-{version}` dirs (Discord root / channel config dir) — picks latest
+//   - a base holding `app-{version}` dirs (Discord root / channel config dir), picking the latest
 func resolveResources(proposed string) string {
 	if proposed == "" {
 		return ""
@@ -109,10 +137,7 @@ func resolveResources(proposed string) string {
 	}
 
 	if strings.HasPrefix(filepath.Base(proposed), "app-") {
-		if res := filepath.Join(proposed, "resources"); hasDiscordApp(res) {
-			return res
-		}
-		return ""
+		return resourcesInAppDir(proposed)
 	}
 
 	// A dir with a direct `resources` child (flatpak files/{channel-}).
@@ -125,11 +150,10 @@ func resolveResources(proposed string) string {
 		return res
 	}
 
-	// A base containing versioned app dirs (Windows Discord root, Linux channel dir).
-	if latest := latestAppDir(proposed); latest != "" {
-		if res := filepath.Join(proposed, latest, "resources"); hasDiscordApp(res) {
-			return res
-		}
+	// A base containing versioned app dirs (Windows Discord root, Linux channel
+	// dir, macOS Application Support channel dir).
+	if res := latestAppResources(proposed); res != "" {
+		return res
 	}
 
 	return ""
@@ -170,8 +194,11 @@ func validateWindowsStyleInstall(proposed string) *DiscordInstall {
 
 // validateUnixStyleInstall validates a Unix-style install (Linux native, macOS).
 // Linux native mirrors the Windows layout under the config dir
-// (~/.config/{channel}/app-{version}/resources); macOS keeps app.asar directly in
-// the bundle's Contents/Resources. Flatpak/Snap are flagged via the resolved path.
+// (~/.config/{channel}/app-{version}/resources), and macOS does the same under
+// Application Support except that the versioned dir holds a whole app bundle
+// (~/Library/Application Support/{channel}/app-{version}/{Name}.app/Contents/Resources).
+// A classic macOS install instead keeps app.asar directly in the bundle's
+// Contents/Resources. Flatpak/Snap are flagged via the resolved path.
 func validateUnixStyleInstall(proposed string, detectFlatpak bool, detectSnap bool) *DiscordInstall {
 	resources := resolveResources(proposed)
 	if resources == "" {

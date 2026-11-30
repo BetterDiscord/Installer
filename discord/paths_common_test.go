@@ -321,3 +321,85 @@ func TestNewResourcesInstall_FallsBackToPath(t *testing.T) {
 		t.Errorf("Version = %q, expected 0.0.90 from path", install.Version)
 	}
 }
+
+// The macOS updater installs the real app under Application Support, nesting a
+// whole bundle inside the versioned dir instead of a bare resources dir
+// (BetterDiscord issue #2327).
+func TestValidateUnixStyleInstall_FromApplicationSupportChannelDir(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	resources := filepath.Join(channelDir, "app-0.0.424", "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	result := validateUnixStyleInstall(channelDir, false, false)
+	if result == nil {
+		t.Fatalf("Expected install for %s", channelDir)
+	}
+	if result.ResourcesPath != resources {
+		t.Errorf("ResourcesPath = %s, expected %s", result.ResourcesPath, resources)
+	}
+	if result.Version != "0.0.424" {
+		t.Errorf("Version = %q, expected 0.0.424 from path", result.Version)
+	}
+}
+
+func TestResolveResources_NestedBundleFromVersionDir(t *testing.T) {
+	versionDir := filepath.Join(t.TempDir(), "discord", "app-0.0.424")
+	resources := filepath.Join(versionDir, "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	if got := resolveResources(versionDir); got != resources {
+		t.Errorf("resolveResources(%q) = %q, expected %q", versionDir, got, resources)
+	}
+}
+
+// A channel's data folder does not necessarily hold a bundle named after that
+// channel, so every channel's bundle name is tried in every folder.
+func TestResolveResources_NestedBundleNameNotChannelName(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discordcanary")
+	resources := filepath.Join(channelDir, "app-0.0.700", "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, resources)
+
+	if got := resolveResources(channelDir); got != resources {
+		t.Errorf("resolveResources(%q) = %q, expected %q", channelDir, got, resources)
+	}
+}
+
+func TestResolveResources_NestedBundlePicksLatestVersion(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	older := filepath.Join(channelDir, "app-0.0.424", "Discord.app", "Contents", "Resources")
+	newer := filepath.Join(channelDir, "app-0.0.9999", "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, older)
+	writeAppAsar(t, newer)
+
+	if got := resolveResources(channelDir); got != newer {
+		t.Errorf("resolveResources(%q) = %q, expected %q", channelDir, got, newer)
+	}
+}
+
+// Regression, matching the bare-resources case above: a nested bundle has to
+// stay resolvable after injection or the user can't repair or uninstall it.
+func TestResolveResources_NestedBundleResolvesInjected(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	resources := filepath.Join(channelDir, "app-0.0.424", "Discord.app", "Contents", "Resources")
+	writeInjectedResources(t, resources)
+
+	if got := resolveResources(channelDir); got != resources {
+		t.Errorf("resolveResources(%q) = %q, expected %q", channelDir, got, resources)
+	}
+}
+
+// An incomplete version dir (e.g. an interrupted update) is skipped so
+// resolution falls back to the older but valid install.
+func TestResolveResources_NestedBundleSkipsBrokenLatestVersion(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	valid := filepath.Join(channelDir, "app-0.0.424", "Discord.app", "Contents", "Resources")
+	writeAppAsar(t, valid)
+	broken := filepath.Join(channelDir, "app-0.0.9999", "Discord.app", "Contents", "Resources")
+	if err := os.MkdirAll(broken, 0755); err != nil {
+		t.Fatalf("Failed to create broken version dir: %v", err)
+	}
+
+	if got := resolveResources(channelDir); got != valid {
+		t.Errorf("resolveResources(%q) = %q, expected %q", channelDir, got, valid)
+	}
+}
