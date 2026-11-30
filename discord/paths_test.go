@@ -95,6 +95,33 @@ func TestGetChannel(t *testing.T) {
 			path:     filepath.Join("/var", "lib", "flatpak", "app", "com.discordapp.Discord", "current", "active", "files", "discord", "resources"),
 			expected: types.Stable,
 		},
+		{
+			// The updater's macOS layout, where the channel comes from the nested
+			// bundle's own name rather than from the data folder above it.
+			name:     "nested macOS canary bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discordcanary", "app-0.0.1598", "Discord Canary.app", "Contents", "Resources"),
+			expected: types.Canary,
+		},
+		{
+			name:     "nested macOS ptb bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discordptb", "app-0.0.1598", "Discord PTB.app", "Contents", "Resources"),
+			expected: types.PTB,
+		},
+		{
+			name:     "nested macOS stable bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discord", "app-0.0.424", "Discord.app", "Contents", "Resources"),
+			expected: types.Stable,
+		},
+		{
+			name:     "home dir named discord does not mask a canary install",
+			path:     filepath.Join("/home/discord/.config/discordcanary", "app-0.0.90", "resources"),
+			expected: types.Canary,
+		},
+		{
+			name:     "home dir named discord does not mask a canary bundle",
+			path:     filepath.Join("/home/discord/Applications", "Discord Canary.app", "Contents", "Resources"),
+			expected: types.Canary,
+		},
 	}
 
 	for _, tt := range tests {

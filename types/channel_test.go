@@ -249,3 +249,23 @@ func TestDiscordChannel_EnumValues(t *testing.T) {
 		t.Errorf("PTB should be 2, got %d", PTB)
 	}
 }
+
+func TestDiscordChannel_Folder(t *testing.T) {
+	tests := []struct {
+		channel  DiscordChannel
+		expected string
+	}{
+		{Stable, "discord"},
+		{Canary, "discordcanary"},
+		{PTB, "discordptb"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.expected, func(t *testing.T) {
+			result := tt.channel.Folder()
+			if result != tt.expected {
+				t.Errorf("Folder() = %s, expected %s", result, tt.expected)
+			}
+		})
+	}
+}

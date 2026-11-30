@@ -41,6 +41,13 @@ func GetChannel(proposed string) types.DiscordChannel {
 	// closest to the leaf (e.g. `.../discordcanary/app-x/resources`), so scanning
 	// backwards avoids false matches on a parent segment that happens to contain a
 	// channel name (e.g. a home dir at `/home/discord`).
+	//
+	// On macOS the leaf-most identifier is the nested bundle's name. That works
+	// only because the updater names the bundle for its own channel, as in
+	// `discordcanary/app-x/Discord Canary.app`. A generic `Discord.app` under a
+	// channel's folder would read as Stable, so build_info.json stays the primary
+	// source and this is the fallback.
+	//
 	// Normalize to forward slashes before splitting so a Windows path that mixes
 	// separators (backslashes and forward slashes, which the OS treats
 	// interchangeably) still segments cleanly.
@@ -54,7 +61,7 @@ func GetChannel(proposed string) types.DiscordChannel {
 		normalized = strings.ReplaceAll(normalized, " ", "")
 		normalized = strings.ReplaceAll(normalized, "-", "")
 		for _, channel := range types.Channels {
-			if normalized == strings.ReplaceAll(strings.ToLower(channel.Name()), " ", "") {
+			if normalized == channel.Folder() {
 				return channel
 			}
 		}
