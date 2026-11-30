@@ -3,6 +3,7 @@ package discord
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"installer/types"
 )
@@ -20,6 +21,15 @@ func init() {
 	// produce a relative "Applications" and search the current working directory.
 	if err == nil && home != "" {
 		bases = append(bases, filepath.Join(home, "Applications"))
+
+		// Discord's launcher-based macOS install keeps the real app under
+		// ~/Library/Application Support/{channel}/app-{version}/{Name}.app, while
+		// /Applications/{Name}.app is only a thin launcher with no app.asar.
+		support := filepath.Join(home, "Library", "Application Support")
+		for _, channel := range types.Channels {
+			dataDir := strings.ToLower(strings.ReplaceAll(channel.Name(), " ", ""))
+			searchPaths = append(searchPaths, filepath.Join(support, dataDir))
+		}
 	}
 
 	for _, channel := range types.Channels {
