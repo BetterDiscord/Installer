@@ -52,8 +52,15 @@ func Validate(proposed string) *DiscordInstall {
 	return validateUnixStyleInstall(proposed, false, false)
 }
 
-// DefaultBrowseDir is where the "browse for Discord" dialog should open: app
-// bundles live in /Applications.
+// DefaultBrowseDir is where the "browse for Discord" dialog should open. The
+// updater installs the real app under Application Support and leaves only a
+// launcher in /Applications. Of the two layouts, the updater's is the one a user
+// has to browse for. The dialog opens in /Applications instead when the home dir
+// doesn't resolve.
 func DefaultBrowseDir() string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, "Library", "Application Support")
+	}
+
 	return filepath.Join("/", "Applications")
 }
