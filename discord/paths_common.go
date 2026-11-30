@@ -48,6 +48,18 @@ func hasDiscordApp(dir string) bool {
 		utils.Exists(filepath.Join(dir, "betterdiscord.app.asar"))
 }
 
+// resourcesInBundle returns the resources dir inside a macOS app bundle, or ""
+// when that bundle holds no Discord app. It is the one place that knows where a
+// bundle keeps its resources, since both a bundle the user browsed to and a
+// bundle nested in a versioned dir resolve through it.
+func resourcesInBundle(bundle string) string {
+	if res := filepath.Join(bundle, "Contents", "Resources"); hasDiscordApp(res) {
+		return res
+	}
+
+	return ""
+}
+
 // resourcesInAppDir returns the resources dir inside an `app-{version}` dir, or
 // "" when there isn't one. Windows and Linux keep it at `app-{version}/resources`.
 // On macOS the updater installs a whole app bundle instead, so the resources sit
@@ -64,7 +76,7 @@ func resourcesInAppDir(appDir string) string {
 	}
 
 	for _, channel := range types.Channels {
-		if res := filepath.Join(appDir, channel.Name()+".app", "Contents", "Resources"); hasDiscordApp(res) {
+		if res := resourcesInBundle(filepath.Join(appDir, channel.Name()+".app")); res != "" {
 			return res
 		}
 	}
@@ -145,8 +157,8 @@ func resolveResources(proposed string) string {
 		return res
 	}
 
-	// A macOS app bundle: app.asar lives in Contents/Resources.
-	if res := filepath.Join(proposed, "Contents", "Resources"); hasDiscordApp(res) {
+	// A macOS app bundle the user browsed to.
+	if res := resourcesInBundle(proposed); res != "" {
 		return res
 	}
 
