@@ -50,10 +50,9 @@ func init() {
 
 	for _, channel := range types.Channels {
 		for _, path := range paths {
-			upper := strings.ReplaceAll(channel.Name(), " ", "")
 			dash := strings.ReplaceAll(strings.ToLower(channel.Name()), " ", "-")
-			folder := strings.ReplaceAll(path, "{CHANNEL}", upper)
-			folder = strings.ReplaceAll(folder, "{channel}", channel.Folder())
+			folder := strings.ReplaceAll(path, "{CHANNEL}", channel.AppFolder())
+			folder = strings.ReplaceAll(folder, "{channel}", channel.DataFolder())
 			folder = strings.ReplaceAll(folder, "{channel-}", dash)
 			searchPaths = append(searchPaths, folder)
 		}

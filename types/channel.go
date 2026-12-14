@@ -56,13 +56,21 @@ func (channel DiscordChannel) Name() string {
 	return ""
 }
 
-// Folder returns the name of Discord's own data folder for the channel, which
-// is `discord`, `discordcanary`, or `discordptb`. That folder holds the
+// DataFolder returns the name of Discord's own data folder for the channel,
+// which is `discord`, `discordcanary`, or `discordptb`. That folder holds the
 // versioned app dirs. The name is always lowercase, on every OS. A caller that
 // matches it against a path segment lowercases the segment first, so Windows
 // paths read from inside WSL match too.
-func (channel DiscordChannel) Folder() string {
+func (channel DiscordChannel) DataFolder() string {
 	return strings.ToLower(strings.ReplaceAll(channel.Name(), " ", ""))
+}
+
+// AppFolder returns the channel's name with the spaces removed and the
+// capitalization kept: `Discord`, `DiscordCanary`, `DiscordPTB`. Windows names
+// the app install folder this way (`%LOCALAPPDATA%\DiscordCanary`), and
+// Flatpak's application ID ends with the same string.
+func (channel DiscordChannel) AppFolder() string {
+	return strings.ReplaceAll(channel.Name(), " ", "")
 }
 
 // Exe returns the executable name for the release channel

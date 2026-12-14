@@ -18,7 +18,7 @@ func init() {
 		for _, path := range paths {
 			searchPaths = append(
 				searchPaths,
-				strings.ReplaceAll(path, "{channel}", strings.ReplaceAll(channel.Name(), " ", "")),
+				strings.ReplaceAll(path, "{channel}", channel.AppFolder()),
 			)
 		}
 	}

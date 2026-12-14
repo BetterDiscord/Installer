@@ -61,7 +61,7 @@ func GetChannel(proposed string) types.DiscordChannel {
 		normalized = strings.ReplaceAll(normalized, " ", "")
 		normalized = strings.ReplaceAll(normalized, "-", "")
 		for _, channel := range types.Channels {
-			if normalized == channel.Folder() {
+			if normalized == channel.DataFolder() {
 				return channel
 			}
 		}

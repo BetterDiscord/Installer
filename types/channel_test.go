@@ -250,7 +250,7 @@ func TestDiscordChannel_EnumValues(t *testing.T) {
 	}
 }
 
-func TestDiscordChannel_Folder(t *testing.T) {
+func TestDiscordChannel_DataFolder(t *testing.T) {
 	tests := []struct {
 		channel  DiscordChannel
 		expected string
@@ -262,9 +262,29 @@ func TestDiscordChannel_Folder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.expected, func(t *testing.T) {
-			result := tt.channel.Folder()
+			result := tt.channel.DataFolder()
 			if result != tt.expected {
-				t.Errorf("Folder() = %s, expected %s", result, tt.expected)
+				t.Errorf("DataFolder() = %s, expected %s", result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestDiscordChannel_AppFolder(t *testing.T) {
+	tests := []struct {
+		channel  DiscordChannel
+		expected string
+	}{
+		{Stable, "Discord"},
+		{Canary, "DiscordCanary"},
+		{PTB, "DiscordPTB"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.expected, func(t *testing.T) {
+			result := tt.channel.AppFolder()
+			if result != tt.expected {
+				t.Errorf("AppFolder() = %s, expected %s", result, tt.expected)
 			}
 		})
 	}
