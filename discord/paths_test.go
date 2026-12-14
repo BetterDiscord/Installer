@@ -95,6 +95,33 @@ func TestGetChannel(t *testing.T) {
 			path:     filepath.Join("/var", "lib", "flatpak", "app", "com.discordapp.Discord", "current", "active", "files", "discord", "resources"),
 			expected: types.Stable,
 		},
+		{
+			// The updater's macOS layout, where the channel comes from the nested
+			// bundle's own name rather than from the data folder above it.
+			name:     "nested macOS canary bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discordcanary", "app-0.0.1598", "Discord Canary.app", "Contents", "Resources"),
+			expected: types.Canary,
+		},
+		{
+			name:     "nested macOS ptb bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discordptb", "app-0.0.1598", "Discord PTB.app", "Contents", "Resources"),
+			expected: types.PTB,
+		},
+		{
+			name:     "nested macOS stable bundle",
+			path:     filepath.Join("/Users/me/Library/Application Support/discord", "app-0.0.424", "Discord.app", "Contents", "Resources"),
+			expected: types.Stable,
+		},
+		{
+			name:     "home dir named discord does not mask a canary install",
+			path:     filepath.Join("/home/discord/.config/discordcanary", "app-0.0.90", "resources"),
+			expected: types.Canary,
+		},
+		{
+			name:     "home dir named discord does not mask a canary bundle",
+			path:     filepath.Join("/home/discord/Applications", "Discord Canary.app", "Contents", "Resources"),
+			expected: types.Canary,
+		},
 	}
 
 	for _, tt := range tests {
@@ -104,5 +131,51 @@ func TestGetChannel(t *testing.T) {
 				t.Errorf("GetChannel(%q) = %v, expected %v", tt.path, result, tt.expected)
 			}
 		})
+	}
+}
+
+// Two installs of the same version keep discovery order, which is how each
+// platform expresses a preference between layouts. On macOS the copy Discord
+// runs is searched before the launcher bundle, and a tie must not reshuffle it.
+func TestSortInstallsKeepsDiscoveryOrderOnTie(t *testing.T) {
+	saved := allDiscordInstalls
+	t.Cleanup(func() { allDiscordInstalls = saved })
+
+	hostCopy := "/Users/me/Library/Application Support/discord/app-0.0.424/Discord.app/Contents/Resources"
+	launcher := "/Applications/Discord.app/Contents/Resources"
+
+	allDiscordInstalls = map[types.DiscordChannel][]*DiscordInstall{
+		types.Stable: {
+			{ResourcesPath: hostCopy, Channel: types.Stable, Version: "0.0.424"},
+			{ResourcesPath: launcher, Channel: types.Stable, Version: "0.0.424"},
+		},
+	}
+
+	sortInstalls()
+
+	if got := GetSuggestedPath(types.Stable); got != hostCopy {
+		t.Errorf("GetSuggestedPath(Stable) = %q, expected the host copy %q", got, hostCopy)
+	}
+}
+
+// A higher version still wins regardless of discovery order.
+func TestSortInstallsPrefersHigherVersion(t *testing.T) {
+	saved := allDiscordInstalls
+	t.Cleanup(func() { allDiscordInstalls = saved })
+
+	older := "/Users/me/Library/Application Support/discord/app-0.0.424/Discord.app/Contents/Resources"
+	newer := "/Users/me/Library/Application Support/discord/app-0.0.9999/Discord.app/Contents/Resources"
+
+	allDiscordInstalls = map[types.DiscordChannel][]*DiscordInstall{
+		types.Stable: {
+			{ResourcesPath: older, Channel: types.Stable, Version: "0.0.424"},
+			{ResourcesPath: newer, Channel: types.Stable, Version: "0.0.9999"},
+		},
+	}
+
+	sortInstalls()
+
+	if got := GetSuggestedPath(types.Stable); got != newer {
+		t.Errorf("GetSuggestedPath(Stable) = %q, expected the newer %q", got, newer)
 	}
 }
