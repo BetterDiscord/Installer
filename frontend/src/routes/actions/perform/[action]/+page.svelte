@@ -88,7 +88,7 @@
 </script>
 
 
-<Page 
+<Page
     title="{currentAction[0].toUpperCase()}{currentAction.slice(1)}"
     previous="/actions/configure/{app.action}"
     nextAction={() => status === "success" ? exit() : quit()}
