@@ -403,3 +403,119 @@ func TestResolveResources_NestedBundleSkipsBrokenLatestVersion(t *testing.T) {
 		t.Errorf("resolveResources(%q) = %q, expected %q", channelDir, got, valid)
 	}
 }
+
+// writeInstallState writes Discord's install-state/app.toml into a channel's
+// data folder, naming the version its updater will launch next.
+func writeInstallState(t *testing.T, channelDir string, next string) {
+	t.Helper()
+	stateDir := filepath.Join(channelDir, "install-state")
+	if err := os.MkdirAll(stateDir, 0755); err != nil {
+		t.Fatalf("Failed to create install-state dir: %v", err)
+	}
+	contents := []byte("next = \"" + next + "\"\n")
+	if err := os.WriteFile(filepath.Join(stateDir, "app.toml"), contents, 0644); err != nil {
+		t.Fatalf("Failed to write app.toml: %v", err)
+	}
+}
+
+// Discord can leave a newer version on disk that it has not promoted, so the
+// marker wins over the highest version number.
+func TestResolveResources_PrefersVersionMarkedNext(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	marked := filepath.Join(channelDir, "app-0.0.427", "resources")
+	newer := filepath.Join(channelDir, "app-0.0.999", "resources")
+	writeAppAsar(t, marked)
+	writeAppAsar(t, newer)
+	writeInstallState(t, channelDir, "0.0.427")
+
+	if got := resolveResources(channelDir); got != marked {
+		t.Errorf("resolveResources(%q) = %q, expected the marked %q", channelDir, got, marked)
+	}
+}
+
+// The same preference through the nested macOS bundle layout.
+func TestResolveResources_PrefersVersionMarkedNextInBundle(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discordcanary")
+	marked := filepath.Join(channelDir, "app-0.0.1660", "Discord Canary.app", "Contents", "Resources")
+	newer := filepath.Join(channelDir, "app-0.0.9999", "Discord Canary.app", "Contents", "Resources")
+	writeAppAsar(t, marked)
+	writeAppAsar(t, newer)
+	writeInstallState(t, channelDir, "0.0.1660")
+
+	if got := resolveResources(channelDir); got != marked {
+		t.Errorf("resolveResources(%q) = %q, expected the marked %q", channelDir, got, marked)
+	}
+}
+
+// No marker, so resolution falls back to the newest valid dir.
+func TestResolveResources_FallsBackWithoutInstallState(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	older := filepath.Join(channelDir, "app-0.0.425", "resources")
+	newest := filepath.Join(channelDir, "app-0.0.427", "resources")
+	writeAppAsar(t, older)
+	writeAppAsar(t, newest)
+
+	if got := resolveResources(channelDir); got != newest {
+		t.Errorf("resolveResources(%q) = %q, expected the newest %q", channelDir, got, newest)
+	}
+}
+
+// The marker names a dir that holds no app archive, e.g. an update interrupted
+// after the marker was written. Resolution must not fail outright.
+func TestResolveResources_FallsBackWhenMarkedVersionIsIncomplete(t *testing.T) {
+	channelDir := filepath.Join(t.TempDir(), "discord")
+	valid := filepath.Join(channelDir, "app-0.0.425", "resources")
+	writeAppAsar(t, valid)
+	if err := os.MkdirAll(filepath.Join(channelDir, "app-0.0.427", "resources"), 0755); err != nil {
+		t.Fatalf("Failed to create incomplete version dir: %v", err)
+	}
+	writeInstallState(t, channelDir, "0.0.427")
+
+	if got := resolveResources(channelDir); got != valid {
+		t.Errorf("resolveResources(%q) = %q, expected the valid %q", channelDir, got, valid)
+	}
+}
+
+func TestNextVersion(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		expected string
+	}{
+		{"single key", "next = \"0.0.427\"\n", "0.0.427"},
+		{"no trailing newline", "next = \"1.0.9271\"", "1.0.9271"},
+		{"extra keys and spacing", "channel = \"stable\"\n  next   =   \"0.0.427\"\n", "0.0.427"},
+		{"absent key", "channel = \"stable\"\n", ""},
+		{"empty file", "", ""},
+		{"not a version", "next = \"latest\"\n", ""},
+		// The value reaches a filepath.Join, so anything that could climb out of
+		// the data folder has to be rejected rather than joined.
+		{"path traversal", "next = \"../../../../etc\"\n", ""},
+		{"version with traversal", "next = \"../0.0.427\"\n", ""},
+		{"version with trailing traversal", "next = \"0.0.427/../../etc\"\n", ""},
+		{"four components", "next = \"1.0.9271.2\"\n", "1.0.9271.2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			channelDir := t.TempDir()
+			stateDir := filepath.Join(channelDir, "install-state")
+			if err := os.MkdirAll(stateDir, 0755); err != nil {
+				t.Fatalf("Failed to create install-state dir: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(stateDir, "app.toml"), []byte(tt.contents), 0644); err != nil {
+				t.Fatalf("Failed to write app.toml: %v", err)
+			}
+
+			if got := nextVersion(channelDir); got != tt.expected {
+				t.Errorf("nextVersion() = %q, expected %q", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestNextVersion_NoFile(t *testing.T) {
+	if got := nextVersion(t.TempDir()); got != "" {
+		t.Errorf("nextVersion() = %q, expected \"\" when app.toml is absent", got)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"installer/types"
@@ -84,6 +85,42 @@ func resourcesInAppDir(appDir string) string {
 	return ""
 }
 
+// nextVersionRegex matches the single key in Discord's install-state/app.toml.
+var nextVersionRegex = regexp.MustCompile(`(?m)^\s*next\s*=\s*"([^"]+)"`)
+
+// wholeVersionRegex matches a version and nothing else. It is anchored where
+// versionRegex is not, because versionRegex finds a version inside a longer
+// folder name while this one decides whether a value read from a file is safe to
+// join into a path. Anchoring is what rejects a value like `../0.0.427`.
+var wholeVersionRegex = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`)
+
+// nextVersion returns the version Discord's updater will launch next, read from
+// `install-state/app.toml` in the channel's data folder, or "" when that file is
+// absent or holds nothing usable. Windows, Linux and macOS all write it.
+//
+// The file holds a single TOML key (`next = "0.0.427"`), so a matcher reads it
+// rather than a TOML dependency. The value has to be a version and nothing else
+// before any caller joins it into a path, so a malformed file cannot point
+// resolution outside the data folder.
+func nextVersion(base string) string {
+	data, err := os.ReadFile(filepath.Join(base, "install-state", "app.toml"))
+	if err != nil {
+		return ""
+	}
+
+	match := nextVersionRegex.FindSubmatch(data)
+	if match == nil {
+		return ""
+	}
+
+	version := string(match[1])
+	if !wholeVersionRegex.MatchString(version) {
+		return ""
+	}
+
+	return version
+}
+
 // latestAppResources returns the resources dir of the highest-versioned
 // `app-{version}` child of base, or "" when none qualify. Skipping
 // broken/incomplete version dirs (e.g. from an interrupted Discord update) lets
@@ -137,7 +174,8 @@ func isSnapPath(path string) bool {
 //   - a resources dir itself (or macOS Contents/Resources), with the archive directly inside
 //   - an `app-{version}` dir, which holds either a `resources` child or a macOS app bundle
 //   - a dir that directly contains a `resources` child (flatpak files/{channel-})
-//   - a base holding `app-{version}` dirs (Discord root / channel config dir), picking the latest
+//   - a base holding `app-{version}` dirs (Discord root / channel config dir), picking the one
+//     Discord marked to launch next, or the newest valid one
 func resolveResources(proposed string) string {
 	if proposed == "" {
 		return ""
@@ -163,7 +201,16 @@ func resolveResources(proposed string) string {
 	}
 
 	// A base containing versioned app dirs (Windows Discord root, Linux channel
-	// dir, macOS Application Support channel dir).
+	// dir, macOS Application Support channel dir). Discord records which version
+	// it will launch next, so prefer that over inferring it from the dirs on
+	// disk, which can hold a version the updater has not promoted. Fall back to
+	// the newest valid dir when the marker is missing or names a dir with no app
+	// archive, so an interrupted update still resolves.
+	if version := nextVersion(proposed); version != "" {
+		if res := resourcesInAppDir(filepath.Join(proposed, "app-"+version)); res != "" {
+			return res
+		}
+	}
 	if res := latestAppResources(proposed); res != "" {
 		return res
 	}
