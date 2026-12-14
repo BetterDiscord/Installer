@@ -133,3 +133,49 @@ func TestGetChannel(t *testing.T) {
 		})
 	}
 }
+
+// Two installs of the same version keep discovery order, which is how each
+// platform expresses a preference between layouts. On macOS the copy Discord
+// runs is searched before the launcher bundle, and a tie must not reshuffle it.
+func TestSortInstallsKeepsDiscoveryOrderOnTie(t *testing.T) {
+	saved := allDiscordInstalls
+	t.Cleanup(func() { allDiscordInstalls = saved })
+
+	hostCopy := "/Users/me/Library/Application Support/discord/app-0.0.424/Discord.app/Contents/Resources"
+	launcher := "/Applications/Discord.app/Contents/Resources"
+
+	allDiscordInstalls = map[types.DiscordChannel][]*DiscordInstall{
+		types.Stable: {
+			{ResourcesPath: hostCopy, Channel: types.Stable, Version: "0.0.424"},
+			{ResourcesPath: launcher, Channel: types.Stable, Version: "0.0.424"},
+		},
+	}
+
+	sortInstalls()
+
+	if got := GetSuggestedPath(types.Stable); got != hostCopy {
+		t.Errorf("GetSuggestedPath(Stable) = %q, expected the host copy %q", got, hostCopy)
+	}
+}
+
+// A higher version still wins regardless of discovery order.
+func TestSortInstallsPrefersHigherVersion(t *testing.T) {
+	saved := allDiscordInstalls
+	t.Cleanup(func() { allDiscordInstalls = saved })
+
+	older := "/Users/me/Library/Application Support/discord/app-0.0.424/Discord.app/Contents/Resources"
+	newer := "/Users/me/Library/Application Support/discord/app-0.0.9999/Discord.app/Contents/Resources"
+
+	allDiscordInstalls = map[types.DiscordChannel][]*DiscordInstall{
+		types.Stable: {
+			{ResourcesPath: older, Channel: types.Stable, Version: "0.0.424"},
+			{ResourcesPath: newer, Channel: types.Stable, Version: "0.0.9999"},
+		},
+	}
+
+	sortInstalls()
+
+	if got := GetSuggestedPath(types.Stable); got != newer {
+		t.Errorf("GetSuggestedPath(Stable) = %q, expected the newer %q", got, newer)
+	}
+}

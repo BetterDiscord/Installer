@@ -109,7 +109,11 @@ func ResolvePath(proposed string) *DiscordInstall {
 
 func sortInstalls() {
 	for channel := range allDiscordInstalls {
-		slices.SortFunc(allDiscordInstalls[channel], func(a, b *DiscordInstall) int {
+		// Stable, so two installs of the same version keep the order they were
+		// discovered in, which is the order of searchPaths. That order is where
+		// each platform expresses its own preference, such as macOS putting the
+		// copy Discord runs ahead of the launcher bundle.
+		slices.SortStableFunc(allDiscordInstalls[channel], func(a, b *DiscordInstall) int {
 			// Descending (highest version first) with a numeric compare so
 			// e.g. 1.0.10000 sorts above 1.0.9999.
 			return utils.CompareVersions(b.Version, a.Version)
